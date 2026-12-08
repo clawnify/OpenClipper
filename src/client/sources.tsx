@@ -1,25 +1,47 @@
 import { useEffect, useRef, useState } from "react";
-import { Upload as UploadIcon, Link2, Loader2, Plus, Scissors, Trash2, Film, FolderOpen, Check } from "lucide-react";
+import { Upload as UploadIcon, Link2, Loader2, Plus, Scissors, Trash2, Film, FolderOpen, CircleDot, Clock } from "lucide-react";
 import * as tus from "tus-js-client";
 import { api, bytes, clock, LANGUAGES, type Source } from "./api";
-import { btnGhost, btnIcon, btnPrimary, btnSecondary, ConfirmDialog, Dialog, EmptyState, Kbd } from "./ui";
+import {
+  badge,
+  btnGhost,
+  btnIcon,
+  btnPrimary,
+  btnSecondary,
+  ConfirmDialog,
+  Dialog,
+  EmptyState,
+  Kbd,
+  fieldLabel,
+  segItem,
+  segTrack,
+  Toolbar,
+  Tooltip,
+} from "./ui";
 
 const STATUS: Record<Source["status"], { label: string; tone: string }> = {
-  uploading: { label: "Uploading", tone: "bg-info-tint text-info border-info/30" },
-  processing: { label: "Processing", tone: "bg-info-tint text-info border-info/30" },
-  preparing: { label: "Preparing", tone: "bg-info-tint text-info border-info/30" },
-  ready: { label: "Ready", tone: "bg-success-tint text-success border-success/30" },
-  failed: { label: "Failed", tone: "bg-danger-tint text-danger border-danger/30" },
+  uploading: { label: "Uploading", tone: "bg-info-tint text-info" },
+  processing: { label: "Processing", tone: "bg-info-tint text-info" },
+  preparing: { label: "Preparing", tone: "bg-info-tint text-info" },
+  ready: { label: "Ready", tone: "bg-success-tint text-success" },
+  failed: { label: "Failed", tone: "bg-danger-tint text-danger" },
 };
 
 export function StatusBadge({ status }: { status: Source["status"] }) {
   const s = STATUS[status];
-  return (
-    <span className={`inline-flex items-center h-5 px-2 rounded-full border text-fine ${s.tone}`}>{s.label}</span>
-  );
+  return <span className={`${badge} ${s.tone}`}>{s.label}</span>;
 }
 
-export function SourcesHome({ navigate }: { navigate: (to: string) => void }) {
+/** A plain click stays in the app; a modified click opens a new tab as a link should. */
+export function linkClick(navigate: (to: string) => void, to: string) {
+  return (e: React.MouseEvent) => {
+    if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    navigate(to);
+  };
+}
+
+export function SourcesHome({ navigate, onChange }: { navigate: (to: string) => void; onChange: () => void }) {
   const [sources, setSources] = useState<Source[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [confirmDel, setConfirmDel] = useState<Source | null>(null);
@@ -33,6 +55,7 @@ export function SourcesHome({ navigate }: { navigate: (to: string) => void }) {
     setConfirmDel(null);
     await api.send("DELETE", `/api/sources/${s.id}`);
     setSources((cur) => cur?.filter((x) => x.id !== s.id) ?? null);
+    onChange();
   };
 
   const addButton = (
@@ -42,28 +65,19 @@ export function SourcesHome({ navigate }: { navigate: (to: string) => void }) {
   );
 
   return (
-    <main className="flex-1 overflow-y-auto">
-      <div className="max-w-6xl mx-auto px-6 py-8">
-        <div className="flex items-start justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-heading-1">
-              Videos
-              {sources && sources.length > 0 && (
-                <span className="ml-2 text-data text-muted tabular-nums">{sources.length}</span>
-              )}
-            </h1>
-            <p className="text-body-sm text-muted mt-0.5">
-              Add a long video — a podcast, tutorial or talk, hours long if you like — and OpenClipper finds the
-              moments worth posting and cuts them into captioned vertical clips.
-            </p>
-          </div>
-          {sources && sources.length > 0 && addButton}
-        </div>
-
+    <>
+      <Toolbar
+        title="Videos"
+        meta={sources && sources.length > 0 && <span className="text-data text-muted tabular-nums">{sources.length}</span>}
+      >
+        {sources && sources.length > 0 && addButton}
+      </Toolbar>
+      <main className="min-h-0 flex-1 overflow-y-auto">
         {sources === null ? (
-          <div className="space-y-2">
+          // Loading is the shape of the answer: the table's rows.
+          <div className="px-4 py-4 space-y-1 md:px-6" aria-label="Loading videos">
             {[0, 1, 2].map((i) => (
-              <div key={i} className="h-12 rounded-sm bg-surface-sunken animate-pulse" />
+              <div key={i} className="h-8 rounded-sm bg-surface-sunken animate-pulse" />
             ))}
           </div>
         ) : sources.length === 0 ? (
@@ -74,56 +88,85 @@ export function SourcesHome({ navigate }: { navigate: (to: string) => void }) {
             action={addButton}
           />
         ) : (
-          // The list sits on the page, rules reaching both edges — never in a card.
-          <div className="-mx-6 overflow-x-auto">
-            <table className="w-full text-body-sm">
-              <thead>
-                <tr className="border-y border-border bg-surface-sunken text-left text-label text-muted">
-                  <th className="pl-6 pr-3 py-2 font-medium">Video</th>
-                  <th className="px-3 py-2 font-medium">Status</th>
-                  <th className="px-3 py-2 font-medium text-right">Length</th>
-                  <th className="px-3 py-2 font-medium text-right">Clips</th>
-                  <th className="pl-3 pr-6 py-2" aria-label="Actions" />
-                </tr>
-              </thead>
-              <tbody>
-                {sources.map((s) => (
-                  <tr key={s.id} className="border-b border-border hover:bg-surface-sunken">
-                    <td className="pl-6 pr-3 py-2.5">
-                      <button onClick={() => navigate(`/videos/${s.id}`)} className="flex items-center gap-2 text-left font-medium hover:underline">
-                        <Film className="w-4 h-4 text-faint shrink-0" />
-                        <span className="truncate max-w-md">{s.name}</span>
-                      </button>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <StatusBadge status={s.status} />
-                    </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums text-muted">{s.duration ? clock(s.duration) : "—"}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">
-                      {s.clip_count ? (
-                        <>
-                          {s.rendered_count}
-                          <span className="text-muted"> / {s.clip_count}</span>
-                        </>
-                      ) : (
-                        <span className="text-muted">—</span>
-                      )}
-                    </td>
-                    <td className="pl-3 pr-6 py-2.5 text-right">
-                      <button
-                        onClick={() => setConfirmDel(s)}
-                        className={`${btnIcon} hover:text-danger`}
-                        aria-label={`Delete ${s.name}`}
-                        title="Delete video"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </td>
+          <>
+            <p className="max-w-3xl px-4 pt-4 pb-3 text-body-sm text-muted md:px-6">
+              Add a long video — a podcast, tutorial or talk, hours long if you like — and OpenClipper finds the
+              moments worth posting and cuts them into captioned vertical clips.
+            </p>
+            {/* The table runs on the white pane, edge to edge: its header and rules are the only structure. */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-grid">
+                <thead>
+                  <tr className="border-y border-border text-left text-label text-muted">
+                    <th className="h-8 pl-4 pr-3 font-medium md:pl-6">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Film aria-hidden className="w-3.5 h-3.5" /> Video
+                      </span>
+                    </th>
+                    <th className="h-8 px-3 font-medium">
+                      <span className="inline-flex items-center gap-1.5">
+                        <CircleDot aria-hidden className="w-3.5 h-3.5" /> Status
+                      </span>
+                    </th>
+                    <th className="hidden h-8 px-3 font-medium text-right sm:table-cell">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Clock aria-hidden className="w-3.5 h-3.5" /> Length
+                      </span>
+                    </th>
+                    <th className="hidden h-8 px-3 font-medium text-right sm:table-cell">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Scissors aria-hidden className="w-3.5 h-3.5" /> Clips
+                      </span>
+                    </th>
+                    <th className="h-8 pl-3 pr-4 md:pr-6" aria-label="Actions" />
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {sources.map((s) => (
+                    <tr key={s.id} className="border-b border-rule hover:bg-surface-sunken">
+                      <td className="pl-4 pr-3 py-0.5 md:pl-6">
+                        <a
+                          href={`/videos/${s.id}`}
+                          onClick={linkClick(navigate, `/videos/${s.id}`)}
+                          className="flex items-center gap-2 font-medium hover:underline"
+                        >
+                          <Film aria-hidden className="w-4 h-4 text-faint shrink-0" />
+                          <span className="truncate max-w-40 sm:max-w-md">{s.name}</span>
+                        </a>
+                      </td>
+                      <td className="px-3 py-0.5">
+                        <StatusBadge status={s.status} />
+                      </td>
+                      <td className="hidden px-3 py-0.5 text-right tabular-nums text-muted sm:table-cell">
+                        {s.duration ? clock(s.duration) : "—"}
+                      </td>
+                      <td className="hidden px-3 py-0.5 text-right tabular-nums sm:table-cell">
+                        {s.clip_count ? (
+                          <>
+                            {s.rendered_count}
+                            <span className="text-muted"> / {s.clip_count}</span>
+                          </>
+                        ) : (
+                          <span className="text-muted">—</span>
+                        )}
+                      </td>
+                      <td className="pl-3 pr-4 py-0.5 text-right md:pr-6">
+                        <Tooltip label="Delete video">
+                          <button
+                            onClick={() => setConfirmDel(s)}
+                            className={`${btnIcon} hover:text-danger`}
+                            aria-label={`Delete ${s.name}`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </Tooltip>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         {adding && <AddVideoDialog onClose={() => setAdding(false)} onAdded={(s) => navigate(`/videos/${s.id}`)} />}
@@ -135,8 +178,8 @@ export function SourcesHome({ navigate }: { navigate: (to: string) => void }) {
             onClose={() => setConfirmDel(null)}
           />
         )}
-      </div>
-    </main>
+      </main>
+    </>
   );
 }
 
@@ -251,7 +294,7 @@ function AddVideoDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (s
     >
       <div className="mt-4 space-y-4">
         {/* Segmented control: the active segment is raised, never filled. */}
-        <div role="tablist" className="inline-flex p-0.5 rounded-sm bg-surface-sunken">
+        <div role="tablist" className={segTrack}>
           {(["file", "link"] as const).map((m) => (
             <button
               key={m}
@@ -259,7 +302,7 @@ function AddVideoDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (s
               aria-selected={mode === m}
               disabled={busy}
               onClick={() => setMode(m)}
-              className={`h-7 px-3 rounded-xs text-label ${mode === m ? "bg-surface shadow-raised text-foreground" : "text-muted hover:text-foreground"}`}
+              className={segItem(mode === m)}
             >
               {m === "file" ? "Upload a file" : "From a link"}
             </button>
@@ -268,26 +311,26 @@ function AddVideoDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (s
 
         {mode === "file" ? (
           <label className="block">
-            <span className="text-micro uppercase text-muted">Video file</span>
+            <span className={fieldLabel}>Video file</span>
             <input
               type="file"
               accept="video/*,.mkv,.mxf"
               disabled={busy}
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="mt-1 block w-full text-body-sm file:mr-3 file:h-7 file:px-2 file:rounded-sm file:border-0 file:bg-surface-sunken file:text-foreground"
+              className="mt-1 block w-full text-body-sm file:mr-3 file:h-7 file:px-2 file:rounded-sm file:border-0 file:bg-surface-sunken file:text-button file:text-foreground"
             />
             {file && <span className="mt-1 block text-fine text-muted">{bytes(file.size)}</span>}
           </label>
         ) : (
           <label className="block">
-            <span className="text-micro uppercase text-muted">Direct link to the video file</span>
+            <span className={fieldLabel}>Direct link to the video file</span>
             <input
               type="url"
               value={url}
               disabled={busy}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://…/episode-12.mp4"
-              className="mt-1 block w-full h-9 px-2.5 rounded-sm bg-surface shadow-edge text-body-sm"
+              className="field mt-1 block"
             />
             <span className="mt-1 block text-fine text-muted">
               A Google Drive link works — a file, or a folder shared with anyone who has the link.
@@ -299,17 +342,18 @@ function AddVideoDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (s
             )}
             {folder && (
               <div className="mt-2">
-                <div className="text-micro uppercase text-muted mb-1">Pick a video</div>
+                <div className={`${fieldLabel} mb-1`}>Pick a video</div>
                 <ul className="max-h-52 overflow-y-auto rounded-sm shadow-edge divide-y divide-border">
                   {folder.filter((f) => f.video).map((f) => (
                     <li key={f.id}>
                       <button
                         type="button"
                         disabled={busy}
+                        aria-pressed={picked?.id === f.id}
                         onClick={() => setPicked({ id: f.id, name: f.name })}
-                        className={`flex w-full items-center gap-2 px-2.5 py-2 text-left text-body-sm ${picked?.id === f.id ? "bg-surface-sunken" : "hover:bg-surface-sunken"}`}
+                        className={`flex w-full items-center gap-2 px-2.5 py-2 text-left text-body-sm ${picked?.id === f.id ? "bg-surface-sunken font-medium" : "hover:bg-surface-sunken"}`}
                       >
-                        {picked?.id === f.id ? <Check className="w-4 h-4 shrink-0" /> : <Film className="w-4 h-4 shrink-0 text-faint" />}
+                        <Film aria-hidden className="w-4 h-4 shrink-0 text-faint" />
                         <span className="truncate">{f.name}</span>
                       </button>
                     </li>
@@ -325,22 +369,22 @@ function AddVideoDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (s
 
         <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
           <label className="block">
-            <span className="text-micro uppercase text-muted">Name</span>
+            <span className={fieldLabel}>Name</span>
             <input
               value={name}
               disabled={busy}
               onChange={(e) => setName(e.target.value)}
               placeholder={file?.name.replace(/\.[^.]+$/, "") ?? "Episode 12"}
-              className="mt-1 block w-full h-9 px-2.5 rounded-sm bg-surface shadow-edge text-body-sm"
+              className="field mt-1 block"
             />
           </label>
           <label className="block">
-            <span className="text-micro uppercase text-muted">Spoken language</span>
+            <span className={fieldLabel}>Spoken language</span>
             <select
               value={language}
               disabled={busy}
               onChange={(e) => setLanguage(e.target.value)}
-              className="mt-1 block h-9 px-2 rounded-sm bg-surface shadow-edge text-body-sm"
+              className="field mt-1 block w-auto pr-2"
             >
               {LANGUAGES.map(([code, label]) => (
                 <option key={code} value={code}>

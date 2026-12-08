@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Scissors } from "lucide-react";
+import { useCallback, useEffect, useReducer, useState } from "react";
 import { AppNav, embedded, reportLocation } from "@clawnify/app/client";
 import { SourcesHome } from "./sources";
 import { SourcePage } from "./source";
 import { api, type Source } from "./api";
-import { btnGhost } from "./ui";
 
 // Minimal history router: `/` = your videos, `/videos/<id>` = one video's clips.
 function useRouter() {
@@ -23,17 +21,27 @@ function useRouter() {
 }
 
 /**
- * Inside the Clawnify dashboard, videos are listed in the dashboard sidebar.
- * Anywhere else the header stays the navigation and this draws nothing:
- * a copy someone runs themselves gets the notice as a dialog only.
+ * The app's one navigation: Videos, then every video. Inside the Clawnify
+ * dashboard the dashboard sidebar lists them; anywhere else the SDK draws the
+ * same items as the app's own sidebar (a strip across the top on a phone),
+ * with the notice for a copy someone runs themselves in its footer.
  */
-function HostNav({ active, path, navigate }: { active: string; path: string; navigate: (to: string) => void }) {
+function HostNav({
+  active,
+  path,
+  version,
+  navigate,
+}: {
+  active: string;
+  path: string;
+  version: number;
+  navigate: (to: string) => void;
+}) {
   const [sources, setSources] = useState<Source[]>([]);
   useEffect(() => {
-    if (!embedded) return;
     api.get<Source[]>("/api/sources").then(setSources).catch(() => {});
-    reportLocation(window.location.pathname + window.location.search);
-  }, [path]);
+    if (embedded) reportLocation(window.location.pathname + window.location.search);
+  }, [path, version]);
   return (
     <AppNav
       title="Clipper"
@@ -47,34 +55,23 @@ function HostNav({ active, path, navigate }: { active: string; path: string; nav
         },
       ]}
       onNavigate={(item) => item.href && navigate(item.href)}
-      standalone={() => null}
     />
   );
 }
 
 export function App() {
   const { path, navigate } = useRouter();
+  // A video deleted from the list changes the navigation without a route change.
+  const [version, bump] = useReducer((n: number) => n + 1, 0);
   const id = decodeURIComponent(path.replace(/^\/+|\/+$/g, ""));
   const sourceId = id.startsWith("videos/") ? id.slice(7) : null;
 
   return (
-    <div className="h-dvh flex flex-col text-foreground">
-      {!embedded && (
-        <header className="flex items-center gap-2 px-5 h-10 border-b border-border bg-surface shrink-0">
-          {sourceId && (
-            <button onClick={() => navigate("/")} className={`${btnGhost} -ml-2`}>
-              <ArrowLeft className="w-4 h-4" /> Videos
-            </button>
-          )}
-          <span className="grid place-items-center w-7 h-7 rounded-sm bg-accent text-on-accent shrink-0">
-            <Scissors className="w-4 h-4" />
-          </span>
-          <span className="text-heading-3">OpenClipper</span>
-          <span className="text-fine text-faint hidden sm:inline">long videos in, vertical clips out</span>
-        </header>
-      )}
-      {sourceId ? <SourcePage id={sourceId} navigate={navigate} /> : <SourcesHome navigate={navigate} />}
-      <HostNav active={id} path={path} navigate={navigate} />
+    <div className="h-dvh flex flex-col md:flex-row text-foreground">
+      <HostNav active={id} path={path} version={version} navigate={navigate} />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {sourceId ? <SourcePage id={sourceId} navigate={navigate} /> : <SourcesHome navigate={navigate} onChange={bump} />}
+      </div>
     </div>
   );
 }

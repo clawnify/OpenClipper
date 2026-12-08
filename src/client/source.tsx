@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
+  ChevronRight,
   Download,
   Film,
   Loader2,
@@ -11,8 +12,24 @@ import {
   X,
 } from "lucide-react";
 import { api, ApiError, clock, type Clip, type ClipLength, type Run, type Source } from "./api";
-import { StatusBadge } from "./sources";
-import { btnGhost, btnIcon, btnPrimary, btnSecondary, card, Dialog, EmptyState, Kbd } from "./ui";
+import { linkClick, StatusBadge } from "./sources";
+import {
+  badge,
+  btnGhost,
+  btnIcon,
+  btnPrimary,
+  btnSecondary,
+  card,
+  chip,
+  Dialog,
+  EmptyState,
+  fieldLabel,
+  Kbd,
+  segItem,
+  segTrack,
+  Toolbar,
+  Tooltip,
+} from "./ui";
 
 // Who the clips are for, when a run has no brief of its own. Set from the
 // deploy answers (see agent.md).
@@ -173,50 +190,56 @@ export function SourcePage({ id, navigate }: { id: string; navigate: (to: string
     replaceClip(await api.send<Clip>("PATCH", `/api/clips/${clip.id}`, body));
   };
 
+  const crumb = (name?: React.ReactNode) => <Crumb name={name} navigate={navigate} />;
+
   if (missing) {
     return (
-      <main className="flex-1 overflow-y-auto">
-        <EmptyState
-          icon={<Film className="w-8 h-8" />}
-          title="This video isn't here"
-          body="It may have been deleted."
-          action={
-            <button className={btnSecondary} onClick={() => navigate("/")}>
-              Back to videos
-            </button>
-          }
-        />
-      </main>
+      <>
+        <Toolbar title={crumb()} />
+        <main className="min-h-0 flex-1 overflow-y-auto">
+          <EmptyState
+            icon={<Film className="w-8 h-8" />}
+            title="This video isn't here"
+            body="It may have been deleted."
+            action={
+              <button className={btnSecondary} onClick={() => navigate("/")}>
+                Back to videos
+              </button>
+            }
+          />
+        </main>
+      </>
     );
   }
   if (!data && loadError) {
     return (
-      <main className="flex-1 overflow-y-auto">
-        <EmptyState
-          icon={<X className="w-8 h-8" />}
-          title="This video couldn't be loaded"
-          body={loadError}
-          action={
-            <button className={btnSecondary} onClick={load}>
-              Try again
-            </button>
-          }
-        />
-      </main>
+      <>
+        <Toolbar title={crumb()} />
+        <main className="min-h-0 flex-1 overflow-y-auto">
+          <EmptyState
+            icon={<X className="w-8 h-8" />}
+            title="This video couldn't be loaded"
+            body={loadError}
+            action={
+              <button className={btnSecondary} onClick={load}>
+                Try again
+              </button>
+            }
+          />
+        </main>
+      </>
     );
   }
   if (!data) {
     return (
-      <main className="flex-1 overflow-y-auto">
-        <div className="max-w-6xl mx-auto px-6 py-8 space-y-4">
-          <div className="h-7 w-72 rounded-full bg-surface-sunken animate-pulse" />
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="h-64 rounded-md bg-surface-sunken animate-pulse" />
-            ))}
+      <>
+        <Toolbar title={crumb(<span className="block h-3.5 w-48 rounded-xs bg-surface-sunken animate-pulse" />)} />
+        <main className="min-h-0 flex-1 overflow-y-auto">
+          <div className="max-w-6xl px-4 py-6 md:px-6" aria-label="Loading the video">
+            <ClipSkeletons />
           </div>
-        </div>
-      </main>
+        </main>
+      </>
     );
   }
 
@@ -226,6 +249,14 @@ export function SourcePage({ id, navigate }: { id: string; navigate: (to: string
   const toRender = live.filter((c) => c.status === "proposed" || c.status === "failed");
   const rendered = live.filter((c) => c.status === "rendered");
   const inProgress = live.filter(working);
+
+  const facts = [
+    source.duration ? `${clock(source.duration)} long` : null,
+    source.width && source.height ? `${source.width}×${source.height}` : null,
+    live.length > 0 ? `${rendered.length} of ${live.length} clips rendered` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   const primary =
     source.status !== "ready" || live.length === 0 || finding ? null : submitting || inProgress.length > 0 ? (
@@ -244,142 +275,167 @@ export function SourcePage({ id, navigate }: { id: string; navigate: (to: string
     ) : null;
 
   return (
-    <main className="flex-1 overflow-y-auto">
-      <div className="max-w-6xl mx-auto px-6 py-8">
-        <div className="flex items-start justify-between gap-4 mb-6">
-          <div className="min-w-0">
-            <h1 className="text-heading-1 truncate">{source.name}</h1>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-body-sm text-muted">
-              <StatusBadge status={source.status} />
-              {source.duration && <span className="tabular-nums">{clock(source.duration)} long</span>}
-              {source.width && source.height && (
-                <span className="tabular-nums">
-                  {source.width}×{source.height}
-                </span>
-              )}
-              {live.length > 0 && (
-                <span className="tabular-nums">
-                  {rendered.length} of {live.length} clips rendered
-                </span>
-              )}
-            </div>
-          </div>
-          {primary}
-        </div>
-
-        {source.status === "failed" ? (
-          <EmptyState
-            icon={<X className="w-8 h-8" />}
-            title="This video couldn't be processed"
-            body={source.error ?? "Delete it and add it again, or try a different file."}
-          />
-        ) : source.status !== "ready" ? (
-          <PrepPanel source={source} />
-        ) : (
+    <>
+      <Toolbar
+        title={crumb(source.name)}
+        meta={
           <>
-            <FindPanel
-              key={run?.id ?? "first"}
-              run={run}
-              busy={finding}
-              hasClips={clips.length > 0}
-              duration={source.duration}
-              onFind={find}
-            />
-            {error && <p className="mt-3 text-body-sm text-danger">{error}</p>}
-            {!error && run?.status === "failed" && run.error && (
-              <p className="mt-3 text-body-sm text-danger">{run.error}</p>
-            )}
-
-            {finding && (
-              <p className="mt-6 text-body-sm text-muted max-w-2xl" role="status">
-                <Loader2 className="inline w-4 h-4 mr-1.5 -mt-0.5 animate-spin" />
-                Watching and listening to the whole video. A long video takes a few minutes — you can leave this page
-                and come back.
-              </p>
-            )}
-            {finding && live.length === 0 ? (
-              <div className="mt-3 grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {[0, 1, 2, 3].map((i) => (
-                  <div key={i} className="flex gap-3 rounded-md bg-surface-sunken/60 p-0 overflow-hidden">
-                    <div className="w-36 sm:w-40 aspect-[9/16] bg-surface-sunken animate-pulse" />
-                    <div className="flex-1 p-3 space-y-2">
-                      <div className="h-2.5 w-1/3 rounded-full bg-surface-sunken animate-pulse" />
-                      <div className="h-3.5 w-3/4 rounded-full bg-surface-sunken animate-pulse" />
-                      <div className="h-3 w-2/3 rounded-full bg-surface-sunken animate-pulse" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <>
-                {!finding && run?.notes && live.length > 0 && (
-                  <section className="mt-6">
-                    <div className="text-micro uppercase text-muted">What the editor found</div>
-                    <p className="mt-1 text-body-sm text-muted max-w-3xl">{run.notes}</p>
-                  </section>
-                )}
-                {live.length > 0 && (
-                  <section className="mt-6">
-                    <div className="text-micro uppercase text-muted mb-3">Clips · strongest first</div>
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                      {live.map((c) => (
-                        <ClipCard
-                          key={c.id}
-                          clip={c}
-                          thumb={thumb}
-                          busy={submitting}
-                          stale={stale(c)}
-                          onRender={() => renderOne(c)}
-                          onEdit={() => setEditing(c)}
-                          onDrop={() => patch(c, { rejected: true })}
-                        />
-                      ))}
-                    </div>
-                  </section>
-                )}
-                {!finding && run && live.length === 0 && clips.length === 0 && (
-                  <EmptyState
-                    icon={<Scissors className="w-8 h-8" />}
-                    title="No strong moments found"
-                    body={run.notes || "Try a brief that says who the clips are for, or ask for fewer clips."}
-                  />
-                )}
-                {dropped.length > 0 && (
-                  <section className="mt-8">
-                    <div className="text-micro uppercase text-muted mb-2">Dropped</div>
-                    <ul className="divide-y divide-border border-y border-border">
-                      {dropped.map((c) => (
-                        <li key={c.id} className="flex items-center gap-3 py-2 text-body-sm">
-                          <span className="tabular-nums text-muted w-28 shrink-0">
-                            {clock(c.start_s)} · {Math.round(c.end_s - c.start_s)}s
-                          </span>
-                          <span className="truncate flex-1">{c.title}</span>
-                          <button className={btnGhost} onClick={() => patch(c, { rejected: false })}>
-                            <Undo2 className="w-4 h-4" /> Restore
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-              </>
-            )}
+            <StatusBadge status={source.status} />
+            {facts && <span className="hidden truncate text-body-sm text-muted tabular-nums lg:inline">{facts}</span>}
           </>
-        )}
+        }
+      >
+        {primary}
+      </Toolbar>
+      <main className="min-h-0 flex-1 overflow-y-auto">
+        <div className="max-w-6xl px-4 py-6 md:px-6">
+          {facts && <p className="mb-4 text-body-sm text-muted tabular-nums lg:hidden">{facts}</p>}
 
-        {editing && (
-          <EditClipDialog
-            clip={editing}
-            duration={source.duration ?? Infinity}
-            onClose={() => setEditing(null)}
-            onSave={async (body) => {
-              await patch(editing, body);
-              setEditing(null);
-            }}
-          />
-        )}
-      </div>
-    </main>
+          {source.status === "failed" ? (
+            <EmptyState
+              icon={<X className="w-8 h-8" />}
+              title="This video couldn't be processed"
+              body={source.error ?? "Delete it and add it again, or try a different file."}
+              action={
+                <button className={btnSecondary} onClick={() => navigate("/")}>
+                  Back to videos
+                </button>
+              }
+            />
+          ) : source.status !== "ready" ? (
+            <PrepPanel source={source} />
+          ) : (
+            <>
+              <FindPanel
+                key={run?.id ?? "first"}
+                run={run}
+                busy={finding}
+                hasClips={clips.length > 0}
+                duration={source.duration}
+                onFind={find}
+              />
+              {error && <p className="mt-3 text-body-sm text-danger">{error}</p>}
+              {!error && run?.status === "failed" && run.error && (
+                <p className="mt-3 text-body-sm text-danger">{run.error}</p>
+              )}
+
+              {finding && (
+                <p className="mt-6 text-body-sm text-muted max-w-2xl" role="status">
+                  <Loader2 className="inline w-4 h-4 mr-1.5 -mt-0.5 animate-spin" />
+                  Watching and listening to the whole video. A long video takes a few minutes — you can leave this page
+                  and come back.
+                </p>
+              )}
+              {finding && live.length === 0 ? (
+                <div className="mt-3">
+                  <ClipSkeletons />
+                </div>
+              ) : (
+                <>
+                  {!finding && run?.notes && live.length > 0 && (
+                    <section className="mt-6">
+                      <h2 className={fieldLabel}>What the editor found</h2>
+                      <p className="mt-1 text-body-sm text-muted max-w-3xl">{run.notes}</p>
+                    </section>
+                  )}
+                  {live.length > 0 && (
+                    <section className="mt-6">
+                      <h2 className={`${fieldLabel} mb-3`}>Clips · strongest first</h2>
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        {live.map((c) => (
+                          <ClipCard
+                            key={c.id}
+                            clip={c}
+                            thumb={thumb}
+                            busy={submitting}
+                            stale={stale(c)}
+                            onRender={() => renderOne(c)}
+                            onEdit={() => setEditing(c)}
+                            onDrop={() => patch(c, { rejected: true })}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {!finding && run && live.length === 0 && clips.length === 0 && (
+                    <EmptyState
+                      icon={<Scissors className="w-8 h-8" />}
+                      title="No strong moments found"
+                      body={run.notes || "Try a brief that says who the clips are for, or ask for fewer clips."}
+                    />
+                  )}
+                  {dropped.length > 0 && (
+                    <section className="mt-8">
+                      <h2 className={`${fieldLabel} mb-2`}>Dropped</h2>
+                      <ul className="divide-y divide-border border-y border-border">
+                        {dropped.map((c) => (
+                          <li key={c.id} className="flex items-center gap-3 py-2 text-body-sm">
+                            <span className="tabular-nums text-muted w-28 shrink-0">
+                              {clock(c.start_s)} · {Math.round(c.end_s - c.start_s)}s
+                            </span>
+                            <span className="truncate flex-1">{c.title}</span>
+                            <button className={btnGhost} onClick={() => patch(c, { rejected: false })}>
+                              <Undo2 className="w-4 h-4" /> Restore
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+                </>
+              )}
+            </>
+          )}
+
+          {editing && (
+            <EditClipDialog
+              clip={editing}
+              duration={source.duration ?? Infinity}
+              onClose={() => setEditing(null)}
+              onSave={async (body) => {
+                await patch(editing, body);
+                setEditing(null);
+              }}
+            />
+          )}
+        </div>
+      </main>
+    </>
+  );
+}
+
+/** The page's own breadcrumb: back to Videos, then this video's name. */
+function Crumb({ name, navigate }: { name?: React.ReactNode; navigate: (to: string) => void }) {
+  return (
+    <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5">
+      <a href="/" onClick={linkClick(navigate, "/")} className="shrink-0 text-toolbar-title font-medium text-muted hover:text-foreground">
+        Videos
+      </a>
+      {name && (
+        <>
+          <ChevronRight aria-hidden className="w-3.5 h-3.5 shrink-0 text-faint" />
+          <h1 className="min-w-0 truncate text-toolbar-title">{name}</h1>
+        </>
+      )}
+    </nav>
+  );
+}
+
+/** Loading is the shape of the answer: clip cards with their 9:16 frame. */
+function ClipSkeletons() {
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className={`${card} flex overflow-hidden`}>
+          <div className="w-36 sm:w-40 shrink-0 aspect-[9/16] bg-surface-sunken animate-pulse" />
+          <div className="flex-1 p-3 space-y-2">
+            <div className="h-2.5 w-1/3 rounded-full bg-surface-sunken animate-pulse" />
+            <div className="h-3.5 w-3/4 rounded-full bg-surface-sunken animate-pulse" />
+            <div className="h-3 w-2/3 rounded-full bg-surface-sunken animate-pulse" />
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -387,7 +443,7 @@ function PrepPanel({ source }: { source: Source }) {
   const pct = source.progress !== null && source.progress !== undefined ? Math.round(source.progress) : null;
   return (
     <section className={`${card} p-5`}>
-      <div className="text-micro uppercase text-muted">Getting the video ready</div>
+      <h2 className="text-heading-2">Getting the video ready</h2>
       <div className="mt-2 flex items-center gap-2 text-body">
         <Loader2 className="w-4 h-4 animate-spin text-muted" />
         {PREP_COPY[source.status] ?? "Working on it."}
@@ -429,47 +485,47 @@ function FindPanel({
   }
   return (
     <section className={`${card} p-5`}>
-      <div className="text-micro uppercase text-muted">{hasClips ? "Find more clips" : "Find the clips"}</div>
+      <h2 className="text-heading-2">{hasClips ? "Find more clips" : "Find the clips"}</h2>
       <p className="mt-1 text-body-sm text-muted max-w-2xl">
         The whole video is watched and listened to at once, so the picks are the strongest in it — not just the first
         good ones, and not only what is said: a sound or a picture can carry a clip. Each clip opens on its hook and
         ends on a finished payoff.
       </p>
       <label className="block mt-4">
-        <span className="text-label">Who are the clips for? (optional)</span>
+        <span className={fieldLabel}>Who are the clips for? (optional)</span>
         <textarea
           value={brief}
           onChange={(e) => setBrief(e.target.value)}
           rows={3}
           placeholder="e.g. Music producers on YouTube Shorts. Favour quick wins with a sound they can hear change; skip the product pitch."
-          className="mt-1 block w-full px-2.5 py-2 rounded-sm bg-surface shadow-edge text-body-sm"
+          className="field mt-1 block"
         />
       </label>
       <div className="mt-3 flex flex-wrap items-end gap-3">
-        <label className="block">
-          <span className="text-label">At most</span>
+        <label className="flex flex-col">
+          <span className={fieldLabel}>At most</span>
           <input
             type="number"
             min={1}
             max={MAX_CLIPS}
             value={count}
             onChange={(e) => setCount(Math.max(1, Math.min(MAX_CLIPS, Number(e.target.value) || 1)))}
-            className="mt-1 block w-20 h-9 px-2.5 rounded-sm bg-surface shadow-edge text-body-sm tabular-nums"
+            className="field mt-1 block w-20 tabular-nums"
           />
         </label>
         <span className="pb-2 text-fine text-muted">
           {hasClips ? "new clips" : "clips"} — only the strong ones, so often fewer.
         </span>
-        <div className="block">
-          <span className="text-label" id="clip-length">Length</span>
-          <div role="radiogroup" aria-labelledby="clip-length" className="mt-1 flex h-9 rounded-sm bg-surface-sunken p-0.5">
+        <div className="flex flex-col items-start">
+          <span className={fieldLabel} id="clip-length">Length</span>
+          <div role="radiogroup" aria-labelledby="clip-length" className={`${segTrack} mt-1`}>
             {LENGTHS.map(([value, label]) => (
               <button
                 key={value}
                 role="radio"
                 aria-checked={length === value}
                 onClick={() => setLength(value)}
-                className={`px-2.5 rounded-xs text-body-sm ${length === value ? "bg-surface shadow-edge" : "text-muted"}`}
+                className={segItem(length === value)}
               >
                 {label}
               </button>
@@ -532,7 +588,7 @@ function ClipCard({
     <article className={`${card} overflow-hidden flex`}>
       {/* The preview keeps its 9:16 shape at a fixed width, so a run of 25
           clips reviews as a dense list, not a wall of tall frames. */}
-      <div className="relative w-36 sm:w-40 shrink-0 aspect-[9/16] bg-foreground overflow-hidden">
+      <div className="relative w-36 sm:w-40 shrink-0 aspect-[9/16] bg-stage overflow-hidden">
         {clip.status === "rendered" && clip.file_url ? (
           <video src={clip.file_url} controls preload="metadata" playsInline className="absolute inset-0 w-full h-full object-contain" />
         ) : frame ? (
@@ -543,14 +599,14 @@ function ClipCard({
           </>
         ) : null}
         {working && (
-          <div className="absolute inset-0 grid place-items-center bg-foreground/50 text-on-primary">
+          <div className="absolute inset-0 grid place-items-center bg-stage/60 text-on-stage">
             <span className="flex items-center gap-2 text-label">
               <Loader2 className="w-4 h-4 animate-spin" />
               {clip.status === "analysing" ? "Reading the shots…" : clip.status === "saving" ? "Saving…" : "Rendering…"}
             </span>
           </div>
         )}
-        <span className="absolute left-2 top-2 rounded-xs bg-surface px-1.5 text-fine tabular-nums shadow-edge">#{clip.rank}</span>
+        <span className="absolute left-2 top-2 inline-flex h-5 items-center rounded-xs bg-surface px-1.5 text-grid tabular-nums text-foreground shadow-edge">#{clip.rank}</span>
       </div>
 
       <div className="p-3 flex-1 min-w-0 flex flex-col gap-1.5">
@@ -561,13 +617,13 @@ function ClipCard({
         {clip.hook && <p className="text-body-sm text-muted line-clamp-3">“{clip.hook}”</p>}
         <div className="flex flex-wrap gap-1 mt-0.5">
           {layouts.map((l) => (
-            <span key={l} className="rounded-xs border border-border bg-surface-sunken px-1.5 text-fine">
+            <span key={l} className={chip}>
               {LAYOUT_LABEL[l]}
             </span>
           ))}
-          {!clip.captions && <span className="rounded-xs border border-border bg-surface-sunken px-1.5 text-fine">No captions</span>}
+          {!clip.captions && <span className={chip}>No captions</span>}
           {clip.status === "rendered" && (
-            <span className="inline-flex items-center gap-1 h-5 px-2 rounded-full border text-fine bg-success-tint text-success border-success/30">
+            <span className={`${badge} bg-success-tint text-success`}>
               <Check className="w-3 h-3" /> Rendered
             </span>
           )}
@@ -586,12 +642,16 @@ function ClipCard({
             </button>
           )}
           <div className="flex-1" />
-          <button className={btnIcon} onClick={onEdit} disabled={working} aria-label={`Edit ${clip.title}`} title="Trim or retitle">
-            <Pencil className="w-4 h-4" />
-          </button>
-          <button className={`${btnIcon} hover:text-danger`} onClick={onDrop} disabled={working} aria-label={`Drop ${clip.title}`} title="Drop this clip">
-            <X className="w-4 h-4" />
-          </button>
+          <Tooltip label="Trim or retitle">
+            <button className={btnIcon} onClick={onEdit} disabled={working} aria-label={`Edit ${clip.title}`}>
+              <Pencil className="w-4 h-4" />
+            </button>
+          </Tooltip>
+          <Tooltip label="Drop this clip">
+            <button className={`${btnIcon} hover:text-danger`} onClick={onDrop} disabled={working} aria-label={`Drop ${clip.title}`}>
+              <X className="w-4 h-4" />
+            </button>
+          </Tooltip>
         </div>
       </div>
     </article>
@@ -669,18 +729,18 @@ function EditClipDialog({
     >
       <div className="mt-4 space-y-4">
         <label className="block">
-          <span className="text-micro uppercase text-muted">Title</span>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} className="mt-1 block w-full h-9 px-2.5 rounded-sm bg-surface shadow-edge text-body-sm" />
+          <span className={fieldLabel}>Title</span>
+          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} className="field mt-1 block" />
         </label>
         <div>
-          <div className="text-micro uppercase text-muted">Starts at</div>
+          <div className={fieldLabel}>Starts at</div>
           <div className="mt-1 flex items-center justify-between gap-2">
             <span className="text-data tabular-nums">{preciseClock(start)}</span>
             <Nudges which="start" />
           </div>
         </div>
         <div>
-          <div className="text-micro uppercase text-muted">Ends at</div>
+          <div className={fieldLabel}>Ends at</div>
           <div className="mt-1 flex items-center justify-between gap-2">
             <span className="text-data tabular-nums">{preciseClock(end)}</span>
             <Nudges which="end" />
@@ -689,10 +749,10 @@ function EditClipDialog({
         </div>
         <div className="space-y-2">
           <label className="flex items-center gap-2 text-body-sm">
-            <input type="checkbox" checked={captions} onChange={(e) => setCaptions(e.target.checked)} /> Burn in captions
+            <input type="checkbox" checked={captions} onChange={(e) => setCaptions(e.target.checked)} className="size-4 accent-primary" /> Burn in captions
           </label>
           <label className="flex items-center gap-2 text-body-sm">
-            <input type="checkbox" checked={showTitle} onChange={(e) => setShowTitle(e.target.checked)} /> Show the title for the first seconds
+            <input type="checkbox" checked={showTitle} onChange={(e) => setShowTitle(e.target.checked)} className="size-4 accent-primary" /> Show the title for the first seconds
           </label>
         </div>
         {error && <p className="text-body-sm text-danger">{error}</p>}
