@@ -60,7 +60,7 @@ export function App() {
   return (
     <div className="h-dvh flex flex-col text-foreground">
       {!embedded && (
-        <header className="flex items-center gap-2 px-5 h-14 border-b border-border bg-surface shrink-0">
+        <header className="flex items-center gap-2 px-5 h-10 border-b border-border bg-surface shrink-0">
           {sourceId && (
             <button onClick={() => navigate("/")} className={`${btnGhost} -ml-2`}>
               <ArrowLeft className="w-4 h-4" /> Videos
